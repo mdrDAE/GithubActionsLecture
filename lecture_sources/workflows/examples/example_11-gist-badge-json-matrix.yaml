@@ -1,0 +1,65 @@
+name: '[Example 11] Build & Update Badges with Matrix'
+run-name: Build Windows & Linux + update badges (${{ inputs.break-build }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      break-build:
+        description: 'Simulate a compile error'
+        type: choice
+        default: fail-none
+        options:
+          - fail-none
+          - fail-windows
+          - fail-linux
+          - fail-both
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-latest
+            label: Windows MSVC
+            logo: cplusplus
+          - platform: linux
+            os: ubuntu-latest
+            label: Linux GCC
+            logo: linux
+
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -S . -B build/ -DCMAKE_BUILD_TYPE=Release
+
+      - name: Simulate compile error
+        if: inputs.break-build == format('fail-{0}', matrix.platform) || inputs.break-build == 'fail-both'
+        shell: bash
+        run: |
+          echo "::error file=src/main.cpp,line=1::Simulated compile error on ${{ matrix.label }}"
+          exit 1
+
+      - name: Build
+        run: cmake --build build/ --config Release
+
+      - name: Update badge
+        if: always() && !cancelled() && github.ref == 'refs/heads/main'
+        uses: schneegans/dynamic-badges-action@28b0fa8bdeb46170ac397105ece0c1fe58f68910 # v1.9.0
+        with:
+          auth: ${{ secrets.GIST_SCOPE_TOKEN }}
+          gistID: ${{ vars.BADGE_GIST_ID }}
+          filename: ${{ matrix.platform }}-badge.json
+          label: ${{ matrix.label }}
+          message: ${{ job.status == 'success' && 'passing' || 'failing' }}
+          color: ${{ job.status == 'success' && 'brightgreen' || 'red' }}
+          namedLogo: ${{ matrix.logo }}
+          logoColor: f5f5f5
